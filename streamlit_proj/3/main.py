@@ -1,132 +1,147 @@
-import random
-from urllib.parse import quote
-
+import pandas as pd
 import streamlit as st
+from pathlib import Path
 
-# Запуск: streamlit run movies_main.py
+CSV_PATH = Path(__file__).parent / "imdb_top_1000.csv"
+@st.cache_data
+def load_movies():
+    df = pd.read_csv(CSV_PATH)
+    df = df.rename(
+        columns={
+            "Series_Title": "Title",
+            "Released_Year": "Year",
+            "IMDB_Rating": "IMDb",
+            "Meta_score": "Metascore",
+            "No_of_Votes": "Votes",
+        }
+    )
+    df["Year"] = pd.to_numeric(df["Year"], errors="coerce")
+    df = df.dropna(subset=["Year"])
+    df["Year"] = df["Year"].astype(int)
+    df["Runtime"] = df["Runtime"].str.replace(" min", "").astype(int)
+    df["GenreList"] = df["Genre"].str.split(", ")
+    return df
 
-# ---------------------------------------------------------------------
-# Небольшая "база" фильмов (рейтинги примерные)
-# ---------------------------------------------------------------------
-MOVIES = [
-    {"title": "Побег из Шоушенка", "genre": "Драма", "mood": "Вдохновляющее", "year": 1994, "rating": 9.3,
-     "about": "Банкир попадает в тюрьму и не теряет надежды выбраться."},
-    {"title": "Форрест Гамп", "genre": "Драма", "mood": "Спокойное", "year": 1994, "rating": 8.8,
-     "about": "История простого человека, который прошёл через всю историю страны."},
-    {"title": "Один дома", "genre": "Комедия", "mood": "Весёлое", "year": 1990, "rating": 7.7,
-     "about": "Мальчик защищает дом от грабителей, пока семья в отъезде."},
-    {"title": "1+1", "genre": "Комедия", "mood": "Вдохновляющее", "year": 2011, "rating": 8.5,
-     "about": "Дружба аристократа-инвалида и его помощника из пригорода."},
-    {"title": "Отель «Гранд Будапешт»", "genre": "Комедия", "mood": "Весёлое", "year": 2014, "rating": 8.1,
-     "about": "Приключения легендарного консьержа и его юного помощника."},
-    {"title": "Начало", "genre": "Фантастика", "mood": "Захватывающее", "year": 2010, "rating": 8.8,
-     "about": "Воры проникают в сны, чтобы внедрить идею в чужой разум."},
-    {"title": "Интерстеллар", "genre": "Фантастика", "mood": "Захватывающее", "year": 2014, "rating": 8.7,
-     "about": "Экспедиция через червоточину в поисках нового дома для человечества."},
-    {"title": "Назад в будущее", "genre": "Фантастика", "mood": "Весёлое", "year": 1985, "rating": 8.5,
-     "about": "Подросток на машине времени попадает в прошлое своих родителей."},
-    {"title": "Паразиты", "genre": "Триллер", "mood": "Захватывающее", "year": 2019, "rating": 8.5,
-     "about": "Бедная семья по очереди устраивается на работу в дом богачей."},
-    {"title": "Достать ножи", "genre": "Детектив", "mood": "Захватывающее", "year": 2019, "rating": 7.9,
-     "about": "Смерть писателя и целая семья подозреваемых."},
-    {"title": "Унесённые призраками", "genre": "Мультфильм", "mood": "Спокойное", "year": 2001, "rating": 8.6,
-     "about": "Девочка попадает в мир духов и должна спасти родителей."},
-    {"title": "Тайна Коко", "genre": "Мультфильм", "mood": "Вдохновляющее", "year": 2017, "rating": 8.4,
-     "about": "Мальчик мечтает о музыке и оказывается в Стране мёртвых."},
-    {"title": "Безумный Макс: Дорога ярости", "genre": "Боевик", "mood": "Захватывающее", "year": 2015, "rating": 8.1,
-     "about": "Бесконечная погоня по пустыне."},
-    {"title": "Джон Уик", "genre": "Боевик", "mood": "Захватывающее", "year": 2014, "rating": 7.4,
-     "about": "Бывший наёмник возвращается в игру ради мести."},
-]
+movies = load_movies()
+all_genres = sorted(movies["GenreList"].explode().unique())
 
-ALL_GENRES = sorted({m["genre"] for m in MOVIES})
-ALL_MOODS = ["Весёлое", "Спокойное", "Захватывающее", "Вдохновляющее"]
+if "ratings" not in st.session_state:
+    st.session_state.ratings = {}
 
-# ---------------------------------------------------------------------
-# Заголовок и имя
-# ---------------------------------------------------------------------
-st.title("🎬 Подбор фильмов")
-st.markdown("Выберите, что вам нравится, а приложение предложит фильмы и даст их **оценить**.")
+def save_rating(idx):
+    value = st.session_state[f"rate_{idx}"]
+    if value is None:
+        st.session_state.ratings.pop(idx, None)
+    else:
+        st.session_state.ratings[idx] = value
 
-name = st.text_input("Как вас зовут?")
-if name:
-    st.write(f"Привет, {name}! Давайте подберём вам фильм.")
 
-# ---------------------------------------------------------------------
-# Предпочтения пользователя
-# ---------------------------------------------------------------------
-st.markdown("### Ваши предпочтения")
+st.title(":blue[MOVIE CHOOSER]")
+st.markdown("Pick movies from the **IMDB Top 999** by your taste and rate them from 1 to 10."
+    " Every movie shows both the **IMDB rating** and the **Metascore**."
+)
 
-genres = st.multiselect("Любимые жанры (если ничего не выбрано, покажем все)", ALL_GENRES)
-mood = st.pills("Какое настроение?", ALL_MOODS)
-year_from = st.slider("Фильмы не старше (год выпуска от)", 1980, 2020, 1990)
+name = st.text_input("What is your name?")
+if not name.strip():
+    st.info("Please enter your name first.")
+    st.stop()
+st.write(f"Hi, {name}! Lets find something to watch.")
+query = st.text_input("Search by title (optional)")
 
-left, right = st.columns(2)
-sort_by = left.radio("Сортировать по", ["Рейтингу", "Году выпуска"])
-only_top = right.checkbox("Только с рейтингом 8.5 и выше")
-show_about = right.toggle("Показывать описания", value=True)
+st.markdown("## :red[Your preferences]")
+genres = st.multiselect("Favorite genres (leave empty to see all)", all_genres)
 
-# ---------------------------------------------------------------------
-# Подбор
-# ---------------------------------------------------------------------
-found = [
-    m for m in MOVIES
-    if (not genres or m["genre"] in genres)
-    and (mood is None or m["mood"] == mood)
-    and m["year"] >= year_from
-    and (not only_top or m["rating"] >= 8.5)
-]
-found.sort(key=lambda m: m["rating"] if sort_by == "Рейтингу" else m["year"], reverse=True)
+col1, col2 = st.columns(2)
+min_imdb = col1.slider("Minimum IMDB rating", 7.6, 9.3, 7.6, step=0.1)
+min_meta = col2.slider("Minimum Metascore", 0, 100, 0)
+years = st.slider("Release years", int(movies["Year"].min()), int(movies["Year"].max()), (int(movies["Year"].min()), int(movies["Year"].max())))
+max_runtime = st.slider("Maximum runtime (minutes)", 60, int(movies["Runtime"].max()), 120)
 
-st.markdown(f"### Подходящие фильмы: {len(found)}")
+col3, col4 = st.columns(2)
+sort_by = col3.radio("Sort by", ["IMDb", "Metascore", "Year", "Votes"], horizontal=True)
+limit = col4.select_slider("How many movies to show", options=[5, 10, 20, 50], value=10)
+only_rated = col3.checkbox("Show only movies I've rated")
+show_overview = col4.toggle("Show descriptions of movies", value=True)
 
-if not found:
-    st.write("Ничего не нашлось. Попробуйте ослабить фильтры.")
 
-if st.button("🎲 Мне повезёт", type="primary", disabled=not found):
-    st.write("Попробуйте посмотреть:", random.choice(found)["title"])
+found = movies[(movies["IMDb"] >= min_imdb) & (movies["Year"].between(years[0], years[1])) & (movies["Runtime"] <= max_runtime)]
+if genres:
+    found = found[found["GenreList"].apply(lambda g: any(x in genres for x in g))]
+if min_meta > 0:
+    found = found[found["Metascore"] >= min_meta] 
+if query:
+    found = found[found["Title"].str.contains(query, case=False)]
+if only_rated:
+    found = found[found.index.isin(st.session_state.ratings.keys())]
+found = found.sort_values(sort_by, ascending=False, na_position="last")
 
-# ---------------------------------------------------------------------
-# Список фильмов с оценкой
-# ---------------------------------------------------------------------
-report_lines = []
+st.markdown(f"### :green[Matching movies]: :green[{len(found)}]")
+if found.empty:
+    st.write("Nothing found. Check the filters.")
+if st.button("Surprise me", type="primary"):
+    pick = found.sample(1)
+    title = pick["Title"].item()
+    year = pick["Year"].item()
+    imdb = pick["IMDb"].item()
+    st.divider()
+    st.write(f"\n\n\nTry watching: :green[**{title}**] :green[({year}), IMDb {imdb}]")
 
-for m in found:
-    st.markdown(f"**{m['title']}** ({m['year']}) · {m['genre']} · ⭐ {m['rating']}")
-    if show_about:
-        st.write(m["about"])
+st.divider()
+top_movies = found.head(limit)
+for idx, m in top_movies.iterrows():
+    score = m["Metascore"]
+    if score == score:
+        meta = f"{int(score)}/100"
+    else:
+        meta = "n/a"
+    st.markdown(f"**{m['Title']}** ({m['Year']}) · {m['Genre']} · {m['Runtime']} min")
+    st.markdown(f"⭐ IMDb: **{m['IMDb']}**/10 · 🎯 Metascore: **{meta}** · Director: {m['Director']}")
 
-    col_stars, col_link = st.columns([3, 2])
-    with col_stars:
-        stars = st.feedback("stars", key=f"stars_{m['title']}")
-    with col_link:
-        st.link_button("Найти в Кинопоиске", f"https://www.kinopoisk.ru/index.php?kp_query={quote(m['title'])}")
+    if show_overview:
+        st.write(m["Overview"])
+    saved_rating = st.session_state.ratings.get(idx)
 
-    if stars is not None:
-        report_lines.append(f"{m['title']}: {stars + 1} из 5")
+    st.pills(
+        "Your rating (1-10)",
+        options=[1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+        default=saved_rating,
+        key=f"rate_{idx}",
+        on_change=save_rating,
+        args=(idx,),
+    )
+    st.divider()
 
-# ---------------------------------------------------------------------
-# Мои оценки + скачивание
-# ---------------------------------------------------------------------
-if report_lines:
-    st.markdown("### Ваши оценки")
-    for line in report_lines:
-        st.write(line)
+if len(found) > limit:
+    st.write(f"...and {len(found) - limit} more.")
 
+if st.session_state.ratings:
+    st.markdown("### My ratings")
+    rated_ids = list(st.session_state.ratings.keys())
+    cols = ["Title", "Year", "IMDb", "Metascore"]
+    rated = movies.loc[rated_ids, cols].copy()
+
+    my_scores = []
+    for movie_idx in rated.index:
+        my_scores.append(st.session_state.ratings[movie_idx])
+    rated.insert(1, "My rating", my_scores)
+    rated = rated.reset_index(drop=True)
+    st.write(rated)
+
+    count = len(rated)
+    avg_rating = rated["My rating"].mean()
+    st.write(f"Movies rated: {count}. Your average rating: {avg_rating:.2f}")
+    csv = rated.to_csv().encode("utf-8")
     st.download_button(
-        "Скачать мои оценки",
-        "\n".join(report_lines),
-        file_name="my_movie_ratings.txt",
+        label="Download my ratings in CSV",
+        data=csv,
+        file_name="my_movie_ratings.csv",
+        mime="text/csv",
     )
 
-# ---------------------------------------------------------------------
-# Отзыв (форма)
-# ---------------------------------------------------------------------
-st.markdown("### Отзыв о приложении")
+st.markdown("### Comments about the app")
 with st.form("review_form"):
-    review = st.text_area("Что понравилось, чего не хватает?")
-    submitted = st.form_submit_button("Отправить отзыв")
-
+    review = st.text_area("Whats missing in this app?")
+    submitted = st.form_submit_button("Send")
 if submitted:
-    st.write("Спасибо за отзыв!")
-    st.write(f"Ваш отзыв: {review}")
+    st.write("Thank you for your comment!")
+    st.write(f"Your comment: {review}")

@@ -27,12 +27,10 @@ CONFIGS = [
     ("minres", "none"),
 ]
 
-
 def u_ex(mod):
     return lambda x: mod.cos(2 * mod.pi * x[0]) * mod.cos(2 * mod.pi * x[1])
 
 def run_case(N, ksp_type, pc_type, tag):
-    
     mesh = create_unit_square(MPI.COMM_WORLD, N, N)
     x = SpatialCoordinate(mesh)
     f = -ufl.div(ufl.grad(u_ex(ufl)(x)))
@@ -55,8 +53,7 @@ def run_case(N, ksp_type, pc_type, tag):
         opts = {"ksp_type": ksp_type, "pc_type": pc_type, "ksp_rtol": RTOL,
                 "ksp_atol": ATOL, "ksp_max_it": MAX_IT}
 
-    problem = LinearProblem(a, L, bcs=bcs, petsc_options=opts,
-                            petsc_options_prefix=f"p8_{tag}_")
+    problem = LinearProblem(a, L, bcs=bcs, petsc_options=opts, petsc_options_prefix=f"p8_{tag}_")
     t0 = time.perf_counter()
     uh = problem.solve()
     dt = time.perf_counter() - t0
@@ -64,7 +61,6 @@ def run_case(N, ksp_type, pc_type, tag):
     its = 1 if ksp_type == "preonly" else ksp.getIterationNumber()
     reason = ksp.getConvergedReason()
 
-    # ошибка в узлах относительно точного решения (для проверки корректности)
     u_ref = Function(V)
     u_ref.interpolate(u_ex(numpy))
     err = float(numpy.max(numpy.abs(uh.x.array - u_ref.x.array)))
@@ -80,7 +76,7 @@ def main():
             try:
                 ndofs, its, reason, dt, err = run_case(N, ksp_type, pc_type, f"{N}_{k}")
                 row = [N, ndofs, ksp_type, pc_type, its, reason, f"{dt:.4f}", f"{err:.3e}"]
-            except Exception as e:  # например, нет hypre / icc в параллели
+            except Exception as e:
                 row = [N, "", ksp_type, pc_type, "", "error", "", str(e).splitlines()[0][:40]]
             rows.append(row)
             print(f"{row[0]:>5} {row[1]:>8} {row[2]:>8} {row[3]:>7} {row[4]:>6} {row[5]:>7} {row[6]:>8} {row[7]:>10}")
@@ -91,7 +87,6 @@ def main():
                     "converged_reason", "time_s", "max_nodal_error"])
         w.writerows(rows)
     print("\nСохранено в iterations.csv (reason > 0 - сошлось, < 0 - расходимость/лимит итераций)")
-
 
 if __name__ == "__main__":
     main()
